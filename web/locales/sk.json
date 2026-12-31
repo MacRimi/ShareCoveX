@@ -1,4 +1,6 @@
 {
+  "ShareCoveX cannot start because these ports are in use": "ShareCoveX sa nedá spustiť, pretože tieto porty sú obsadené",
+  "For automatic NFS discovery, give ShareCoveX its own LAN address. See the NFS section of the README for alternatives.": "Na automatické zisťovanie NFS prideľte aplikácii ShareCoveX vlastnú IP adresu v lokálnej sieti. Ďalšie možnosti nájdete v časti NFS v súbore README.",
   "192.168.0.10\n192.168.0.20\n192.168.1.0/24": "192.168.0.10\n192.168.0.20\n192.168.1.0/24",
   "RPC discovery service could not start": "Nepodarilo sa spustiť službu zisťovania RPC",
   "Un lugar para tus archivos, varios caminos para llegar.": "Jedno miesto pre vaše súbory, niekoľko spôsobov, ako sa tam dostať.",

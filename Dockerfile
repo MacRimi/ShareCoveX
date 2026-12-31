@@ -10,6 +10,25 @@ RUN git clone https://github.com/unfs3/unfs3.git . \
     && git apply /src/patches/unfs3-*.patch \
     && ./bootstrap && ./configure && make -j2
 
+# The rpcbind of Debian, answering with the address the client used: behind the
+# published ports of Docker it named the address of the container, which other
+# machines cannot reach.
+FROM debian:bookworm-slim AS rpcbind-builder
+
+RUN sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/debian.sources \
+    && apt-get update && apt-get install -y --no-install-recommends \
+    autoconf automake dpkg-dev gcc libc6-dev libtirpc-dev libwrap0-dev make pkg-config \
+    && cd /usr/src && apt-get source rpcbind && mv rpcbind-*/ rpcbind \
+    && rm -rf /var/lib/apt/lists/*
+COPY patches/rpcbind-*.patch /usr/src/patches/
+WORKDIR /usr/src/rpcbind
+RUN cat /usr/src/patches/rpcbind-*.patch | patch -p1 \
+    && autoreconf -fi \
+    && ./configure --enable-warmstarts --enable-libwrap --with-statedir=/run/rpcbind \
+    --with-rpcuser=_rpc --without-systemdsystemunitdir \
+    CFLAGS="-O2 -fstack-protector-strong -D_FORTIFY_SOURCE=2 -fPIE" LDFLAGS="-pie -Wl,-z,relro,-z,now" \
+    && make -j2
+
 FROM debian:bookworm-slim
 
 LABEL org.opencontainers.image.title="ShareCoveX" \
@@ -26,6 +45,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 COPY --from=unfs3-builder /src/unfs3/unfsd /usr/local/sbin/unfsd
 COPY --from=unfs3-builder /src/unfs3/LICENSE /usr/share/doc/sharecovex/UNFS3-LICENSE
+COPY --from=rpcbind-builder /usr/src/rpcbind/rpcbind /usr/local/sbin/rpcbind
+COPY --from=rpcbind-builder /usr/src/rpcbind/COPYING /usr/share/doc/sharecovex/RPCBIND-LICENSE
 COPY sharecovex /app/sharecovex
 COPY web /app/web
 RUN mkdir -p /config /shares /run/samba /run/ganesha /run/rpcbind /var/lib/samba/private \

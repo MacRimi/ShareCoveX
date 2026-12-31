@@ -1,3 +1,4 @@
+import resource
 import signal
 import subprocess
 import unittest
@@ -266,6 +267,23 @@ def service(code=None):
 
 
 class LifecycleTests(unittest.TestCase):
+    def test_only_rpc_services_cap_excessive_file_descriptor_limits(self):
+        runtime = self.runtime()
+        for name, executable, soft, capped in (
+            ("rpcbind", "rpcbind", 1073741816, True),
+            ("nfs", "unfsd", 1073741816, True),
+            ("nfs", "ganesha.nfsd", resource.RLIM_INFINITY, True),
+            ("smb", "smbd", 1073741816, False),
+            ("rpcbind", "rpcbind", 1024, False),
+            ("nfs", "unfsd", 65536, False),
+        ):
+            with (self.subTest(service=executable, limit=soft),
+                  patch("resource.getrlimit", return_value=(soft, resource.RLIM_INFINITY)),
+                  patch("subprocess.Popen") as popen):
+                runtime._start(name, [executable])
+                prefix = ["prlimit", "--nofile=65536:", "--"] if capped else []
+                popen.assert_called_once_with([*prefix, executable], start_new_session=True)
+
     def test_nfs_registers_with_rpcbind_and_keeps_discovery_running(self):
         runtime = self.runtime()
         runtime.settings["shares"][0]["nfs_enabled"] = True
@@ -284,6 +302,22 @@ class LifecycleTests(unittest.TestCase):
             runtime.processes["rpcbind"] = service(code=1)
             runtime.sync()
             self.assertEqual([c.args[0] for c in start.call_args_list[-2:]], ["rpcbind", "nfs"])
+
+    def test_rpcbind_waits_after_a_crash_but_restarts_immediately_after_a_planned_stop(self):
+        runtime = self.runtime()
+        runtime.settings["shares"][0]["nfs_enabled"] = True
+        runtime.processes = {"smb": service(), "rpcbind": service(code=1)}
+        runtime.last_start["rpcbind"] = 99
+        with (patch.object(Runtime, "mounted_folders", return_value=["data"]),
+              patch.object(Runtime, "directory", return_value=Path("/shares/data")),
+              patch("time.monotonic", return_value=100), patch("time.sleep"),
+              patch("subprocess.Popen", side_effect=[service(), service()]) as start):
+            runtime.sync()
+            start.assert_not_called()
+            runtime._stop("rpcbind")
+            runtime.sync()
+            self.assertTrue(runtime._running("rpcbind"))
+            self.assertTrue(runtime._running("nfs"))
 
     def runtime(self):
         runtime = object.__new__(Runtime)

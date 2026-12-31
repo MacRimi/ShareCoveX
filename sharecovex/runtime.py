@@ -3,6 +3,7 @@ import errno
 import json
 import os
 import re
+import resource
 import shutil
 import signal
 import socket
@@ -424,6 +425,12 @@ class Runtime:
                 process.wait()
 
     def _start(self, name, args):
+        if name in ("rpcbind", "nfs"):
+            # With Docker's very high descriptor limits rpcbind can abort and
+            # UNFS3 can poll zero sockets. Limit only the RPC processes.
+            soft, _ = resource.getrlimit(resource.RLIMIT_NOFILE)
+            if soft == resource.RLIM_INFINITY or soft > 65536:
+                args = ["prlimit", "--nofile=65536:", "--", *args]
         if name == "mdns":
             # A process that ended without cleaning up leaves this file, and
             # the next one refuses to start while it names a living PID.
@@ -521,7 +528,9 @@ class Runtime:
                 if name == "nfs":
                     rpcbind = self.processes.get("rpcbind")
                     if not rpcbind or rpcbind.poll() is not None:
-                        if time.monotonic() - self.last_start.get("rpcbind", -30) < 30:
+                        # Only back off after a crash. An intentional stop
+                        # removes the process when exports are reconfigured.
+                        if rpcbind is not None and time.monotonic() - self.last_start.get("rpcbind", -30) < 30:
                             continue
                         # Registrations disappear with rpcbind: restart NFS too
                         # so both backends register their services again.

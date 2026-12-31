@@ -182,12 +182,17 @@ class PanelTests(unittest.TestCase):
         self.assertEqual(response.status, 200)
         self.assertEqual(response.getheader("Referrer-Policy"), "same-origin")
         self.assertIn("form-action 'self'", response.getheader("Content-Security-Policy"))
+        # The arrow of the selectors and the pencil of a resource are data: images of the stylesheet.
+        self.assertIn("img-src 'self' data:", response.getheader("Content-Security-Policy"))
 
-    def test_only_the_icons_are_kept_by_the_browser(self):
-        for path in ("/favicon.ico", "/sharecovex-icon.svg", "/sharecovex-icon.png"):
+    def test_only_brand_images_are_kept_by_the_browser(self):
+        for path in ("/favicon.ico", "/sharecovex-icon.svg", "/sharecovex-icon.png", "/sharecovex-wordmark.svg"):
             response, body = self.request("GET", path)
             self.assertEqual((response.status, response.getheader("Cache-Control")), (200, "public, max-age=86400"), path)
-        self.assertNotIn(b"<text", (self.panel.WEB / "sharecovex-icon.svg").read_bytes())
+            if path.endswith(".svg"):
+                self.assertEqual(response.getheader("Content-Type"), "image/svg+xml")
+                self.assertIn(b"<path", body)
+                self.assertNotIn(b"<text", body)
         for path in ("/", "/app.js", "/style.css", "/locales/en.json", "/healthz"):
             self.assertEqual(self.request("GET", path)[0].getheader("Cache-Control"), "no-store", path)
 

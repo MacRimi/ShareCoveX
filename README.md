@@ -50,7 +50,7 @@ ShareCoveX never creates host mounts, browses arbitrary host paths, deletes shar
 
 ## Quick start with Docker
 
-Requirements: Linux, Docker Engine, Docker Compose, free TCP ports `445`, `111`, `2049`, `20048`, UDP port `111`, and a trusted local network.
+Use a Linux host with Docker Engine and Docker Compose on a trusted local network. The guided start uses Python 3 and the Linux `ss` utility (iproute2).
 
 ```bash
 git clone https://github.com/MacRimi/ShareCoveX.git
@@ -58,12 +58,15 @@ cd ShareCoveX
 cp .env.example .env
 ```
 
-Set a unique administrator password and an absolute host folder in `.env`, then start the standard NFSv3 profile. Compose pulls the published image from GHCR:
+Set a unique administrator password and an absolute host folder in `.env`. From the repository directory on the Docker host, run:
 
 ```bash
-docker compose pull
-docker compose up -d
+./start
 ```
+
+The launcher checks the ports in your Compose file before starting ShareCoveX. If a port is busy, it names the affected service and shows which application is using it when available. For a conflict on port `111`, see [Docker and port 111](#docker-and-port-111). You can run `./start` again after fixing the conflict.
+
+For a manual start, `docker compose up -d` skips the check. The default configuration publishes TCP ports `8080`, `445`, `111`, `2049`, and `20048`, plus UDP port `111`.
 
 The example exposes the panel only on `127.0.0.1:8080`. Reach it locally, through an SSH tunnel, or through a trusted HTTPS reverse proxy. Add one bind mount per source folder:
 
@@ -136,10 +139,12 @@ The normal and recommended Proxmox profile is unprivileged with SMB and/or NFSv3
 NFSv4 uses NFS-Ganesha and is intentionally separate from the standard profile:
 
 ```bash
-docker compose -f compose.yaml -f compose.nfsv4.yaml up -d
+./start -f compose.yaml -f compose.nfsv4.yaml
 ```
 
-The host must allow `CAP_DAC_READ_SEARCH`, `open_by_handle_at`, and usable file handles for the mounted filesystem. Many unprivileged LXC environments cannot provide these capabilities; use NFSv3 there. Do not make a container privileged only to bypass an unexplained capability error.
+Use the same two files every time you start or upgrade this profile. Without `compose.nfsv4.yaml`, Compose recreates the container without the permissions Ganesha needs. To avoid repeating them, set `COMPOSE_FILE=compose.yaml:compose.nfsv4.yaml` in `.env`; `./start` and `docker compose` then use both.
+
+The host must allow `CAP_DAC_READ_SEARCH`, `open_by_handle_at`, and usable file handles for the mounted filesystem. When Docker runs inside LXC, the outer container can still block `open_by_handle_at` even with the NFSv4 Compose file. If the panel reports `Operation not permitted` for this check, use NFSv3. Do not make a container privileged only to bypass an unexplained capability error.
 
 ## Files and permissions
 
@@ -176,6 +181,27 @@ NFS uses AUTH_SYS identities and trusted client IP/CIDR rules, not Samba users. 
 ```bash
 mount -t nfs -o vers=3,proto=tcp,mountproto=tcp,nolock SERVER:/shares/media /mnt/media
 ```
+
+#### Docker and port 111
+
+The default Compose file supports NFSv3 discovery through the Docker host's LAN address. You can use that address as `SERVER` without assigning a separate IP to ShareCoveX. Clients must be able to reach port `111` on TCP and UDP and the NFS ports on TCP.
+
+Run `./start` to check the ports automatically. Docker does not reserve port `111` by default. If another service such as the host's `rpcbind` already uses it, Compose cannot publish the same port on that address. Other applications may depend on that service.
+
+- **Keep automatic discovery** by giving ShareCoveX its own LAN address on an IPvlan or macvlan network. Use that address as `SERVER`. A Proxmox OCI container with its own address already has separate ports.
+- **Mount directly without discovery** by removing both `111` mappings from Compose and running `./start` again, with the same `-f` options if you use the NFSv4 profile. For the standard NFSv3 profile, run the following command on another LAN machine, replacing `SERVER` with the Docker host's LAN address.
+
+```bash
+mount -t nfs -o vers=3,proto=tcp,mountproto=tcp,port=2049,mountport=2049,nolock SERVER:/shares/media /mnt/media
+```
+
+To verify discovery from a client, run `rpcinfo -p SERVER` and `showmount -e SERVER`. Proxmox VE runs the same kind of check before it uses an NFS storage. In the standard NFSv3 profile, both `nfs` and `mountd` register on TCP port `2049`. For the combined NFSv3/v4 profile, Ganesha uses TCP port `20048` for `mountd`, so use `mountport=20048` in the direct NFSv3 command.
+
+#### Allowed clients and source ports
+
+Only the addresses in **NFS clients allowed** reach a resource, over NFSv3 and NFSv4. Clients must also connect from a port below 1024, as Linux does by default. For macOS, add the `resvport` mount option, or enable **Allow NFS clients with unprivileged source ports** in the resource. When NFSv4 refuses a client for either reason, the client may report that the path does not exist.
+
+#### NFS versions and paths
 
 NFSv4 uses Ganesha when the environment passes the runtime capability probe and is served as NFSv4.0. Clients using automatic version negotiation can fall back to 4.0; clients that explicitly require 4.1 or 4.2 (`vers=4.1` or `vers=4.2`) are refused. Neither profile currently provides Kerberos.
 
@@ -263,4 +289,4 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md) for contribution guidelines.
 
 ## License
 
-MIT. See [`LICENSE`](LICENSE). Third-party software in the image retains its own licenses; the UNFS3 license is copied into the image at `/usr/share/doc/sharecovex/UNFS3-LICENSE`.
+MIT. See [`LICENSE`](LICENSE). Third-party software in the image retains its own licenses; the UNFS3 and rpcbind licenses are copied into the image at `/usr/share/doc/sharecovex/`.

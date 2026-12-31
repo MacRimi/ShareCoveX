@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""Check the local Docker host before starting ShareCoveX with Compose."""
+
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+
+def output(*args):
+    return subprocess.check_output(args, text=True).strip()
+
+
+def host_listeners():
+    """Report Linux listeners even when process names require extra privileges."""
+    for line in output("ss", "-H", "-lntup").splitlines():
+        fields = line.split()
+        host, _, port = fields[4].rpartition(":")
+        process = re.search(r'users:\(\("([^"]+)"', line)
+        yield fields[0], host.strip("[]"), port, process[1] if process else ""
+
+
+def docker_bindings():
+    """Docker can publish ports using NAT without a listening proxy."""
+    containers = output("docker", "ps", "-q", "--no-trunc").split()
+    if not containers:
+        return
+    template = '{{.Id}} {{.Name}} {{json .NetworkSettings.Ports}}'
+    for line in output("docker", "inspect", "--format", template, *containers).splitlines():
+        container, name, ports = line.split(" ", 2)
+        for target, bindings in (json.loads(ports) or {}).items():
+            for bind in bindings or []:
+                yield container, target.split("/")[1], bind["HostIp"], bind["HostPort"], name.lstrip("/")
+
+
+def publishes_ports(config):
+    """Host networking and a LAN address of its own publish nothing on the host."""
+    service = config["services"]["sharecovex"]
+    if service.get("network_mode"):
+        return service["network_mode"] == "bridge"
+    drivers = set()
+    for name in service.get("networks") or {}:
+        network = config.get("networks", {}).get(name) or {}
+        driver = network.get("driver")
+        if network.get("external"):
+            driver = output("docker", "network", "inspect", "--format", "{{.Driver}}", network["name"])
+        drivers.add(driver or "bridge")
+    return not drivers or not drivers <= {"macvlan", "ipvlan"}
+
+
+def conflicts(ports, current, bindings, listeners):
+    owned = set()
+    occupied = []
+    for container, protocol, host, port, name in bindings:
+        if container in current:
+            owned.add((protocol, host, port))
+        else:
+            occupied.append((protocol, host, port, name))
+    occupied.extend(item for item in listeners if item[:3] not in owned)
+
+    for mapping in ports:
+        protocol = mapping.get("protocol", "tcp")
+        host = mapping.get("host_ip", "")
+        port = str(mapping.get("published", ""))
+        for proto, address, number, owner in occupied:
+            if (proto, number) != (protocol, port):
+                continue
+            if host and host not in ("0.0.0.0", "::", address) and address not in ("0.0.0.0", "::", "*"):
+                continue
+            yield mapping["target"], port, protocol, owner
+            break
+
+
+def report(busy):
+    locale = os.getenv("LC_ALL") or os.getenv("LC_MESSAGES") or os.getenv("LANG", "")
+    language = locale[:2].lower()
+    catalog = Path("web/locales") / f"{language}.json"
+    if not catalog.is_file():
+        catalog = Path("web/locales/en.json")
+    messages = json.loads(catalog.read_text(encoding="utf-8"))
+    labels = {8080: "Panel", 445: "Samba", 111: "NFS (RPC)", 2049: "NFS", 20048: "NFS (mountd)"}
+    print(messages["ShareCoveX cannot start because these ports are in use"], file=sys.stderr)
+    for target, port, protocol, owner in busy:
+        label = labels.get(target, "ShareCoveX")
+        detail = f" ({owner})" if owner else ""
+        print(f"  {label} · {port}/{protocol.upper()}{detail}", file=sys.stderr)
+    if any(target == 111 for target, *_ in busy):
+        print(messages["For automatic NFS discovery, give ShareCoveX its own LAN address. "
+                       "See the NFS section of the README for alternatives."], file=sys.stderr)
+
+
+def main(options=()):
+    """Options such as `-f FILE` go to every Compose command."""
+    os.chdir(Path(__file__).resolve().parent)
+    compose = ["docker", "compose", *options]
+    config = json.loads(output(*compose, "config", "--format", "json"))
+    ports = config["services"]["sharecovex"].get("ports", [])
+    if ports and publishes_ports(config):
+        current = output(*compose, "ps", "-q", "sharecovex").split()
+        busy = list(conflicts(ports, current, docker_bindings(), host_listeners()))
+        if busy:
+            report(busy)
+            return 1
+    return subprocess.call([*compose, "up", "-d"])
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except subprocess.CalledProcessError as error:
+        sys.exit(error.returncode)
+    except OSError as error:
+        sys.exit(str(error))

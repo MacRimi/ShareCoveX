@@ -687,9 +687,8 @@ async function submit() {
   assert.equal(element('#panel').hidden, true);
   assert.equal(element('#login-view').hidden, false);
   assert.match(markup, /<main id="panel" hidden>/);
-  // The logo is drawn, not typed: it must not depend on a font of the visitor's system.
-  assert.match(markup, /<div class="mark" aria-label="ShareCoveX"><svg class="mark-letters" aria-hidden="true" viewBox="[\d. ]+"><path /);
-  assert.doesNotMatch(markup, />SCX</);
+  assert.match(markup, /<img [^>]*src="\/sharecovex-icon\.svg(?:\?v=\d+)?"[^>]*alt=""/);
+  assert.match(markup, /<img [^>]*src="\/sharecovex-wordmark\.svg(?:\?v=\d+)?"[^>]*alt="ShareCoveX"/);
   assert.doesNotMatch(source, /Authorization|btoa\(/);
   process.stdout.write('PASS: resource pausing, protocol panels, publication transitions, SMB guest access, Time Machine sizes and sign-in\n');
 })().catch(error => { console.error(error); process.exitCode = 1; });

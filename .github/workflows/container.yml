@@ -8,6 +8,7 @@ on:
       - Dockerfile
       - sharecovex/**
       - web/**
+      - patches/**
       - .github/workflows/container.yml
   workflow_dispatch:
 

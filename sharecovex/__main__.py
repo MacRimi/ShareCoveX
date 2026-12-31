@@ -32,6 +32,7 @@ ASSETS = {"/": ("index.html", "text/html; charset=utf-8"),
           "/i18n.js": ("i18n.js", "text/javascript; charset=utf-8"),
           "/style.css": ("style.css", "text/css; charset=utf-8"),
           "/favicon.ico": ("favicon.ico", "image/x-icon"),
+          "/sharecovex-wordmark.svg": ("sharecovex-wordmark.svg", "image/svg+xml"),
           "/sharecovex-icon.svg": ("sharecovex-icon.svg", "image/svg+xml"),
           "/sharecovex-icon.png": ("sharecovex-icon.png", "image/png")}
 
@@ -55,7 +56,7 @@ class Handler(BaseHTTPRequestHandler):
         # Nothing is told to other sites, and a form sent from this page
         # still names its own origin, which `_same_origin` checks.
         self.send_header("Referrer-Policy", "same-origin")
-        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
         for name, value in extra:
             self.send_header(name, value)
         self.end_headers()
@@ -67,7 +68,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _file(self, name, content_type):
         data = (WEB / name).read_bytes()
-        # The icons are the only files a browser may keep between visits.
+        # Only brand images are cached between visits.
         cache = "public, max-age=86400" if content_type.startswith("image/") else "no-store"
         self._headers(200, content_type, len(data), cache=cache)
         self.wfile.write(data)

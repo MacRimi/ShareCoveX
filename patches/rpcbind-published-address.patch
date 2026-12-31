@@ -1,0 +1,24 @@
+--- a/src/util.c	2026-12-31 22:58:29.795823088 +0000
++++ b/src/util.c	2026-12-31 22:58:29.795823088 +0000
+@@ -235,6 +235,21 @@
+ 			bestif = ifap;
+ 	}
+ 
++	/*
++	 * The client reached this server through an address that no interface
++	 * has, as with the published ports of a container: the address of an
++	 * interface would send it to a network it cannot reach.
++	 */
++	if (hint_nbp != NULL && hint_sa == hint_nbp->buf &&
++	    hint_sa->sa_family == AF_INET &&
++	    SA2SIN(hint_sa)->sin_addr.s_addr != htonl(INADDR_ANY)) {
++		if ((serv_nbp = uaddr2taddr(nconf, serv_uaddr)) == NULL)
++			goto freeit;
++		SA2SIN(hint_sa)->sin_port = SA2SIN(serv_nbp->buf)->sin_port;
++		ret = taddr2uaddr(nconf, hint_nbp);
++		goto freeit;
++	}
++
+ 	if (bestif == NULL)
+ 		goto freeit;
+ 

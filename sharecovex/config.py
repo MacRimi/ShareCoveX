@@ -484,11 +484,14 @@ def ganesha_conf(value):
              "NFS_KRB5 {", "  Active_krb5 = false;", "}"]
     for share in (item for item in value["shares"] if item["enabled"] and item["nfs_enabled"]):
         access = "RO" if share["nfs_read_only"] else "RW"
+        privileged_port = "false" if share["nfs_insecure"] else "true"
         collaborative = value.get("collaborative_mode", True)
         squash = "All_Squash" if collaborative or share["nfs_mapping"] == "mapall" else "Root_Squash"
         lines += ["EXPORT {", f"  Export_Id = {share['export_id']};",
                   f"  Path = \"{share_path(share)}\";", f"  Pseudo = \"{share_path(share)}\";",
-                  f"  Protocols = {protocols};", "  Transports = TCP;", f"  Access_Type = {access};",
+                  f"  Protocols = {protocols};", "  Transports = TCP;",
+                  # Unmatched clients inherit the export's permissions.
+                  "  Access_Type = None;", f"  PrivilegedPort = {privileged_port};",
                   f"  Squash = {squash};", "  SecType = sys;"]
         if collaborative:
             lines += [f"  Anonymous_Uid = {value['shared_uid']};", f"  Anonymous_Gid = {value['shared_gid']};"]

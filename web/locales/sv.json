@@ -1,4 +1,6 @@
 {
+  "ShareCoveX cannot start because these ports are in use": "ShareCoveX kan inte starta eftersom dessa portar används",
+  "For automatic NFS discovery, give ShareCoveX its own LAN address. See the NFS section of the README for alternatives.": "Ge ShareCoveX en egen IP-adress i det lokala nätverket för automatisk identifiering av NFS. Fler alternativ finns i avsnittet NFS i README.",
   "192.168.0.10\n192.168.0.20\n192.168.1.0/24": "192.168.0.10\n192.168.0.20\n192.168.1.0/24",
   "RPC discovery service could not start": "RPC-identifieringstjänsten kunde inte startas",
   "Un lugar para tus archivos, varios caminos para llegar.": "En plats för dina filer, flera sätt att komma dit.",

@@ -65,6 +65,22 @@ class ConfigTests(unittest.TestCase):
         self.assertIn("Clients = 192.168.0.0/24;", config)
         self.assertIn("Name = VFS;", config)
 
+    def test_ganesha_grants_access_only_to_configured_clients(self):
+        for protocols in (["4"], ["3", "4"]):
+            for read_only, insecure in ((True, False), (False, True)):
+                with self.subTest(protocols=protocols, read_only=read_only, insecure=insecure):
+                    clients = ["192.0.2.1/32", "198.51.100.0/24"]
+                    item = share("data", "Files", smb=False, nfs=True, read_only=read_only, clients=clients)
+                    item["nfs_insecure"] = insecure
+                    value = validate_settings({"shares": [item], "nfs_protocols": protocols})
+                    config = ganesha_conf(value)
+                    self.assertIn("  Access_Type = None;", config.split("  CLIENT {")[0])
+                    self.assertIn("PrivilegedPort = " + ("false;" if insecure else "true;"), config)
+                    access = "RO" if read_only else "RW"
+                    for client in clients:
+                        self.assertIn(f"    Clients = {client};\n    Access_Type = {access};", config)
+                    self.assertEqual(config.count("Access_Type = "), 1 + len(clients))
+
     def test_server_name_configures_samba_and_bonjour(self):
         value = validate_settings({"shares": [], "server_name": "Cove NAS", "mdns_enabled": True})
         self.assertIn("server string = Cove NAS", samba_conf(value))
