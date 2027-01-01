@@ -10,6 +10,7 @@
 
 <p align="center">
   <a href="#quick-start-with-docker">Docker</a> ·
+  <a href="docs/docker-compose.md">Compose guide</a> ·
   <a href="#proxmox-oci-container">Proxmox OCI</a> ·
   <a href="#files-and-permissions">Permissions</a> ·
   <a href="#protocol-notes">Protocols</a> ·
@@ -50,50 +51,29 @@ ShareCoveX never creates host mounts, browses arbitrary host paths, deletes shar
 
 ## Quick start with Docker
 
-Use a Linux host with Docker Engine and Docker Compose on a trusted local network. The guided start uses Python 3 and the Linux `ss` utility (iproute2).
+On a Linux server with Docker Engine and Docker Compose, create a directory for the installation. The last command generates a private initial password for the `admin` account and saves it in `.env`.
 
 ```bash
-git clone https://github.com/MacRimi/ShareCoveX.git
-cd ShareCoveX
-cp .env.example .env
+mkdir -p ~/sharecovex
+cd ~/sharecovex
+mkdir -p config
+(umask 077; set -C; printf 'SHARECOVEX_ADMIN_PASSWORD=%s\n' "$(openssl rand -hex 32)" > .env)
 ```
-
-Set a unique administrator password and an absolute host folder in `.env`. From the repository directory on the Docker host, run:
-
-```bash
-./start
-```
-
-The launcher checks the ports in your Compose file before starting ShareCoveX. If a port is busy, it names the affected service and shows which application is using it when available. For a conflict on port `111`, see [Docker and port 111](#docker-and-port-111). You can run `./start` again after fixing the conflict.
-
-For a manual start, `docker compose up -d` skips the check. The default configuration publishes TCP ports `8080`, `445`, `111`, `2049`, and `20048`, plus UDP port `111`.
-
-The example exposes the panel only on `127.0.0.1:8080`. Reach it locally, through an SSH tunnel, or through a trusted HTTPS reverse proxy. Add one bind mount per source folder:
-
-```yaml
-volumes:
-  - ./config:/config
-  - /srv/shares/media:/shares/media
-  - /srv/shares/backups:/shares/backups
-```
-
-Each target below `/shares` must have a unique lowercase identifier. ShareCoveX detects the mount after the container is recreated with the new volume.
-
-Open `http://HOST:8080` when exposing the panel on your LAN, or retain the safer loopback binding from the example and use a trusted reverse proxy or SSH tunnel. Sign in as `admin` with `SHARECOVEX_ADMIN_PASSWORD`; additional panel administrators can be created in Settings. Passwords for administrators and Samba users have at least 8 characters. A session ends after 30 minutes without activity, after 12 hours, on sign-out, or when the password of its administrator changes. Five failed sign-ins from one address within five minutes block that address for one minute, and for longer each time it happens again.
 
 ### Docker Compose example
+
+Copy this into **`compose.yaml`** in the same directory. Replace **`/srv/shares/media`** with the absolute path of an existing folder on your server. To share another folder, add a volume with its own lowercase name under `/shares/`.
 
 ```yaml
 services:
   sharecovex:
     image: ghcr.io/macrimi/sharecovex:latest
-    container_name: sharecovex
     restart: unless-stopped
     stop_grace_period: 30s
     environment:
-      SHARECOVEX_ADMIN_PASSWORD: "replace-with-a-unique-password"
+      SHARECOVEX_ADMIN_PASSWORD: ${SHARECOVEX_ADMIN_PASSWORD:?Set the initial password in .env}
     ports:
-      - "8080:8080/tcp"
+      - "127.0.0.1:8080:8080/tcp"
       - "445:445/tcp"
       - "111:111/tcp"
       - "111:111/udp"
@@ -102,8 +82,19 @@ services:
     volumes:
       - ./config:/config
       - /srv/shares/media:/shares/media
-      - /srv/shares/backups:/shares/backups
+      # - /srv/shares/backups:/shares/backups
 ```
+
+For SMB and NFSv3, start this file as shown below. If you also need NFSv4, first add the [NFSv4 settings](#nfsv4-profile) or copy the [complete NFSv4 Compose example](docs/docker-compose.md#smb-nfsv3-and-nfsv4).
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+Open `http://127.0.0.1:8080` on the host and sign in as `admin` with the password in `.env`. To connect from another computer, use an SSH tunnel, a trusted HTTPS reverse proxy, or change `127.0.0.1` in the port mapping to the server’s trusted LAN address. Keep SMB and NFS ports on the trusted network. If port 111 is busy, see [Docker and port 111](#docker-and-port-111).
+
+Create additional panel administrators in **Settings**. Administrator and Samba user passwords must have at least eight characters. A session ends after 30 minutes without activity, after 12 hours, on sign-out, or when that administrator’s password changes. Five failed sign-ins from one address within five minutes block it for one minute, and for longer after repeated failures.
 
 Do not publish duplicate SMB/NFS ports from another service on the same host. Bonjour discovery also requires the container to reach the local multicast network; host networking or an appropriate macvlan/ipvlan network may be preferable when bridge multicast is restricted.
 
@@ -136,13 +127,16 @@ The normal and recommended Proxmox profile is unprivileged with SMB and/or NFSv3
 
 ## NFSv4 profile
 
-NFSv4 uses NFS-Ganesha and is intentionally separate from the standard profile:
+NFSv4 uses NFS-Ganesha. To enable it on a compatible host, add these two settings **inside `services.sharecovex`** in the same `compose.yaml`, aligned with `ports` and `volumes`. The capability gives Ganesha access to file handles, and the security option disables Docker’s default seccomp filter for this container.
 
-```bash
-./start -f compose.yaml -f compose.nfsv4.yaml
+```yaml
+    cap_add:
+      - DAC_READ_SEARCH
+    security_opt:
+      - seccomp=unconfined
 ```
 
-Use the same two files every time you start or upgrade this profile. Without `compose.nfsv4.yaml`, Compose recreates the container without the permissions Ganesha needs. To avoid repeating them, set `COMPOSE_FILE=compose.yaml:compose.nfsv4.yaml` in `.env`; `./start` and `docker compose` then use both.
+Run `docker compose up -d` to apply the change and check NFSv4 availability in the panel. Keep these settings in your file when updating. If an existing installation uses the separate `compose.nfsv4.yaml` override, continue to include it when running Compose.
 
 The host must allow `CAP_DAC_READ_SEARCH`, `open_by_handle_at`, and usable file handles for the mounted filesystem. When Docker runs inside LXC, the outer container can still block `open_by_handle_at` even with the NFSv4 Compose file. If the panel reports `Operation not permitted` for this check, use NFSv3. Do not make a container privileged only to bypass an unexplained capability error.
 
@@ -186,10 +180,10 @@ mount -t nfs -o vers=3,proto=tcp,mountproto=tcp,nolock SERVER:/shares/media /mnt
 
 The default Compose file supports NFSv3 discovery through the Docker host's LAN address. You can use that address as `SERVER` without assigning a separate IP to ShareCoveX. Clients must be able to reach port `111` on TCP and UDP and the NFS ports on TCP.
 
-Run `./start` to check the ports automatically. Docker does not reserve port `111` by default. If another service such as the host's `rpcbind` already uses it, Compose cannot publish the same port on that address. Other applications may depend on that service.
+On the Docker host, use `sudo ss -lntup` to see which services already have ports open. Docker does not reserve port `111` by default. If another service such as the host's `rpcbind` already uses it, Compose cannot publish the same port on that address. Other applications may depend on that service.
 
 - **Keep automatic discovery** by giving ShareCoveX its own LAN address on an IPvlan or macvlan network. Use that address as `SERVER`. A Proxmox OCI container with its own address already has separate ports.
-- **Mount directly without discovery** by removing both `111` mappings from Compose and running `./start` again, with the same `-f` options if you use the NFSv4 profile. For the standard NFSv3 profile, run the following command on another LAN machine, replacing `SERVER` with the Docker host's LAN address.
+- **Mount directly without discovery** by removing both `111` mappings from Compose and running `docker compose up -d` again. For the standard NFSv3 profile, run the following command on another LAN machine, replacing `SERVER` with the Docker host's LAN address.
 
 ```bash
 mount -t nfs -o vers=3,proto=tcp,mountproto=tcp,port=2049,mountport=2049,nolock SERVER:/shares/media /mnt/media
@@ -237,7 +231,7 @@ Bonjour is announced on the interface that carries the default route.
 
 Back up `/config`. It contains settings, administrator hashes, and Samba's credential database. Shared folders remain separate and need their own backup policy. Recreating or upgrading the application container must retain `/config` and remount every `/shares/<id>` source at the same target.
 
-Docker Compose upgrade:
+From the directory containing your saved `compose.yaml` and `.env`, download the new image and recreate the service.
 
 ```bash
 docker compose pull
