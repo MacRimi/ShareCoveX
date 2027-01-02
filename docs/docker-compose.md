@@ -81,6 +81,17 @@ Open `http://127.0.0.1:8080` on the server and sign in as `admin` with the passw
 
 The panel lists the mounted folder under its container name. Select it to configure SMB users or allowed NFS clients. If Docker reports a port conflict on startup, check which host service already uses the port. [Docker and port 111](../README.md#docker-and-port-111)
 
+### Enable NFSv4 in the panel
+
+The Compose settings give Ganesha the permissions it needs. You still need to select NFSv4 in ShareCoveX.
+
+1. Sign in to ShareCoveX and open **Settings** → **Advanced** → **NFS Protocols**.
+2. Check that the panel reports **This environment allows NFSv4 with Ganesha.** If NFSv4 is unavailable, keep NFSv3 enabled and check the [host requirements](../README.md#nfsv4-profile).
+3. Select **NFSv4**. Leave **NFSv3** selected if you have clients that use it, or clear it for NFSv4 only.
+4. Click **Save protocols** and confirm that the panel shows **NFSv4** or **NFSv3 + NFSv4**.
+
+The protocol selection applies to all NFS shares. To publish a new folder, open **Resources**, select the folder and enable **Share over NFS**. Enter each allowed client IPv4 address or CIDR network on a separate line in **NFS clients allowed**, then click **Save**.
+
 ## Update
 
 Back up `./config`, then run `docker compose pull` and `docker compose up -d` from the same directory. Keeping the same Compose file preserves the selected protocols and mount paths. [Upgrades and backups](../README.md#upgrades-and-backups)

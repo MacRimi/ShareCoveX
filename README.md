@@ -136,9 +136,20 @@ NFSv4 uses NFS-Ganesha. To enable it on a compatible host, add these two setting
       - seccomp=unconfined
 ```
 
-Run `docker compose up -d` to apply the change and check NFSv4 availability in the panel. Keep these settings in your file when updating. If an existing installation uses the separate `compose.nfsv4.yaml` override, continue to include it when running Compose.
+Run `docker compose up -d` to apply the change, then [enable NFSv4 in the panel](#enable-nfsv4-in-the-panel). Keep these settings in your file when updating. If an existing installation uses the separate `compose.nfsv4.yaml` override, continue to include it when running Compose.
 
 The host must allow `CAP_DAC_READ_SEARCH`, `open_by_handle_at`, and usable file handles for the mounted filesystem. When Docker runs inside LXC, the outer container can still block `open_by_handle_at` even with the NFSv4 Compose file. If the panel reports `Operation not permitted` for this check, use NFSv3. Do not make a container privileged only to bypass an unexplained capability error.
+
+### Enable NFSv4 in the panel
+
+The Compose settings give Ganesha the permissions it needs. You still need to select NFSv4 in ShareCoveX.
+
+1. Sign in to ShareCoveX and open **Settings** → **Advanced** → **NFS Protocols**.
+2. Check that the panel reports **This environment allows NFSv4 with Ganesha.** If NFSv4 is unavailable, keep NFSv3 enabled and check the [host requirements](#nfsv4-profile).
+3. Select **NFSv4**. Leave **NFSv3** selected if you have clients that use it, or clear it for NFSv4 only.
+4. Click **Save protocols** and confirm that the panel shows **NFSv4** or **NFSv3 + NFSv4**.
+
+The protocol selection applies to all NFS shares. To publish a new folder, open **Resources**, select the folder and enable **Share over NFS**. Enter each allowed client IPv4 address or CIDR network on a separate line in **NFS clients allowed**, then click **Save**.
 
 ## Files and permissions
 
