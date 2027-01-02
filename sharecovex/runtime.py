@@ -154,14 +154,16 @@ class Runtime:
         self.environment = container_environment()
         if self.config_file.exists():
             original = json.loads(self.config_file.read_text(encoding="utf-8"))
-            if any(share.get("smb_guest") is True and not share.get("smb_users")
-                   and share.get("read_only") is False
-                   for share in original.get("shares", []) if isinstance(share, dict)):
-                save(str(self.config_file), self.settings)
-        if self.environment["type"] == "lxc" and self.environment["unprivileged"]:
-            if self.settings.get("nfs_protocols") != ["3"]:
+            guest_changed = any(share.get("smb_guest") is True and not share.get("smb_users")
+                                and share.get("read_only") is False
+                                for share in original.get("shares", []) if isinstance(share, dict))
+            if (self.environment["type"] == "lxc" and self.environment["unprivileged"]
+                    and self.settings["nfs_protocols"] != ["3"]):
                 self.settings["nfs_protocols"] = ["3"]
                 validate_settings(self.settings)
+            protocols_changed = ("nfs_protocols" in original
+                                 and original["nfs_protocols"] != self.settings["nfs_protocols"])
+            if guest_changed or protocols_changed:
                 save(str(self.config_file), self.settings)
         self.processes = {}
         self.errors = {}

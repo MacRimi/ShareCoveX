@@ -85,11 +85,13 @@ def validate_settings(value):
     if backend not in ("unfs3-v3", "ganesha-vfs", "legacy-v4"):
         raise ValueError("Unsupported NFS backend")
     protocols = value.get("nfs_protocols", ["4"] if backend == "legacy-v4" else ["3"])
-    if (not isinstance(protocols, list) or not protocols or len(protocols) != len(set(protocols))
-            or any(protocol not in ("3", "4") for protocol in protocols)):
-        raise ValueError("Select NFSv3, NFSv4 or both")
-    protocols = [protocol for protocol in ("3", "4") if protocol in protocols]
+    if (not isinstance(protocols, list) or not protocols
+            or any(protocol not in ("3", "4") for protocol in protocols)
+            or len(protocols) != len(set(protocols))):
+        raise ValueError("Select NFSv3 or NFSv3 + NFSv4")
     if backend != "legacy-v4":
+        # Ganesha registers mountd for showmount/Proxmox only with NFSv3 enabled.
+        protocols = ["3", "4"] if "4" in protocols else ["3"]
         backend = "ganesha-vfs" if "4" in protocols else "unfs3-v3"
     value["nfs_backend"] = backend
     value["nfs_protocols"] = protocols

@@ -42,19 +42,21 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(v3["nfs_backend"], "unfs3-v3")
         v4 = validate_settings({"shares": [], "nfs_protocols": ["4"]})
         self.assertEqual(v4["nfs_backend"], "ganesha-vfs")
+        self.assertEqual(v4["nfs_protocols"], ["3", "4"])
         both = validate_settings({"shares": [], "nfs_protocols": ["4", "3"]})
         self.assertEqual(both["nfs_protocols"], ["3", "4"])
         self.assertEqual(both["nfs_backend"], "ganesha-vfs")
-        for invalid in ([], ["2"], ["3", "3"], "3"):
+        for invalid in ([], ["2"], ["3", "3"], ["4", "4"], "3", [["4"]]):
             with self.assertRaisesRegex(ValueError, "NFSv3"):
                 validate_settings({"shares": [], "nfs_protocols": invalid})
 
-    def test_ganesha_exports_v4_and_dual_protocol_resources(self):
+    def test_ganesha_enables_mountd_and_both_versions_for_v4_requests(self):
         item = share("data", "Files", smb=False, nfs=True, clients=["192.168.0.0/24"])
         item.update(nfs_mapping="mapall", nfs_uid=2002, nfs_gid=2000)
-        value = validate_settings({"shares": [item], "nfs_protocols": ["3", "4"]})
+        value = validate_settings({"shares": [item], "nfs_protocols": ["4"]})
         config = ganesha_conf(value)
-        self.assertIn("Protocols = 3,4;", config)
+        self.assertEqual(config.count("Protocols = 3,4;"), 2)
+        self.assertIn("MNT_Port = 20048;", config)
         self.assertIn("Enable_UDP = false;", config)
         self.assertIn("Active_krb5 = false;", config)
         self.assertIn("NFSv4 {\n  Minor_Versions = 0;\n}", config)

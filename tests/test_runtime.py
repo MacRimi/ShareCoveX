@@ -1,3 +1,4 @@
+import json
 import resource
 import signal
 import subprocess
@@ -267,6 +268,34 @@ def service(code=None):
 
 
 class LifecycleTests(unittest.TestCase):
+    def test_upgrade_v4_only_persists_supported_protocols_and_preserves_restrictions(self):
+        for unprivileged in (False, True):
+            with self.subTest(unprivileged=unprivileged), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                path = root / "settings.json"
+                share = {"id": "media", "name": "Media", "smb_enabled": False, "read_only": False,
+                         "nfs_enabled": True, "nfs_read_only": True, "nfs_clients": ["192.0.2.1/32"],
+                         "export_id": 42}
+                path.write_text(json.dumps({"shares": [share], "nfs_backend": "ganesha-vfs",
+                                            "nfs_protocols": ["4"], "nfs_service_enabled": False}))
+                env = {"type": "lxc" if unprivileged else "docker", "unprivileged": unprivileged}
+                with (patch("sharecovex.runtime.CONFIG", root),
+                      patch("sharecovex.runtime.container_environment", return_value=env),
+                      patch("sharecovex.runtime.default_interface", return_value="eth0"),
+                      patch.object(Runtime, "_restore_accounts"),
+                      patch.object(Runtime, "_write_service_configs"),
+                      patch.object(Runtime, "sync")):
+                    runtime = Runtime()
+                    settings = json.loads(path.read_text())
+                    self.assertEqual(settings, runtime.settings)
+                    self.assertEqual(settings["nfs_protocols"], ["3"] if unprivileged else ["3", "4"])
+                    self.assertEqual(settings["nfs_backend"], "unfs3-v3" if unprivileged else "ganesha-vfs")
+                    self.assertFalse(settings["nfs_service_enabled"])
+                    self.assertTrue(share.items() <= settings["shares"][0].items())
+                    if unprivileged:
+                        with self.assertRaisesRegex(ValueError, "Unprivileged LXC"):
+                            runtime.update_settings(dict(settings, nfs_protocols=["4"]))
+
     def test_only_rpc_services_cap_excessive_file_descriptor_limits(self):
         runtime = self.runtime()
         for name, executable, soft, capped in (

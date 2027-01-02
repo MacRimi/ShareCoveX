@@ -889,6 +889,12 @@ function renderSummaries(state) {
   $('#version').textContent = state.version || '';
 }
 
+function syncNfsProtocols() {
+  const v3 = $('#nfs-v3');
+  v3.disabled = $('#nfs-v4').checked;
+  if (v3.disabled) v3.checked = true;
+}
+
 function render(state) {
   if (state.signed_out) return;
   current = state;
@@ -909,10 +915,11 @@ function render(state) {
   $('#tm-limit-field').hidden = !tmLimit;
   const nfsProtocols = state.settings.nfs_protocols || ['3'];
   const unprivilegedLxc = state.environment?.type === 'lxc' && state.environment.unprivileged;
-  $('#nfs-protocol-panel').hidden = unprivilegedLxc;
+  $('#nfs-protocol-panel').hidden = unprivilegedLxc || state.settings.nfs_backend === 'legacy-v4';
   $('#nfs-unprivileged-info').hidden = !unprivilegedLxc;
   $('#nfs-v3').checked = nfsProtocols.includes('3');
   $('#nfs-v4').checked = nfsProtocols.includes('4');
+  syncNfsProtocols();
   $('#nfs-capability').textContent = state.nfs_v4_available
     ? 'Este entorno permite NFSv4 con Ganesha.'
     : 'NFSv4 no esta disponible con los permisos actuales. Usa el perfil avanzado; NFSv3 continua disponible.';
@@ -1068,8 +1075,10 @@ $('#smb-protocol-form').addEventListener('submit', async event => {
     message('Compatibilidad SMB actualizada. Las conexiones existentes pueden necesitar reconectarse.');
   } catch (error) { message(error.message, true); }
 });
+$('#nfs-v4').addEventListener('change', syncNfsProtocols);
 $('#nfs-protocol-form').addEventListener('submit', async event => {
   event.preventDefault();
+  syncNfsProtocols();
   const protocols = [$('#nfs-v3').checked ? '3' : '', $('#nfs-v4').checked ? '4' : ''].filter(Boolean);
   if (!protocols.length) { message('Selecciona al menos un protocolo NFS.', true); return; }
   if (protocols.includes('4') && !current.nfs_v4_available) {
@@ -1190,7 +1199,7 @@ confirmInPlace($('#delete-resource'), async event => {
 showProtocolOptions();
 confirmInPlace($('#migrate-nfs'), async () => {
   try {
-    render(await api('/api/settings', 'PUT', { ...current.settings, nfs_backend: 'unfs3-v3' }));
+    render(await api('/api/settings', 'PUT', { ...current.settings, nfs_backend: 'unfs3-v3', nfs_protocols: ['3'] }));
     message('NFSv3 activado. Comprueba cada recurso desde un cliente antes de confiarle datos.');
   } catch (error) { message(error.message, true); }
 });

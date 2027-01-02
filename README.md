@@ -146,8 +146,10 @@ The Compose settings give Ganesha the permissions it needs. You still need to se
 
 1. Sign in to ShareCoveX and open **Settings** → **Advanced** → **NFS Protocols**.
 2. Check that the panel reports **This environment allows NFSv4 with Ganesha.** If NFSv4 is unavailable, keep NFSv3 enabled and check the [host requirements](#nfsv4-profile).
-3. Select **NFSv4**. Leave **NFSv3** selected if you have clients that use it, or clear it for NFSv4 only.
-4. Click **Save protocols** and confirm that the panel shows **NFSv4** or **NFSv3 + NFSv4**.
+3. Turn on **NFSv4**. ShareCoveX automatically turns on **NFSv3** and locks its switch so Proxmox and other clients can discover exports with `showmount`.
+4. Click **Save protocols** and confirm that the panel shows **NFSv3 + NFSv4**.
+
+To return to NFSv3 alone, turn off **NFSv4** and click **Save protocols**. NFSv3 stays enabled.
 
 The protocol selection applies to all NFS shares. To publish a new folder, open **Resources**, select the folder and enable **Share over NFS**. Enter each allowed client IPv4 address or CIDR network on a separate line in **NFS clients allowed**, then click **Save**.
 
@@ -200,7 +202,7 @@ On the Docker host, use `sudo ss -lntup` to see which services already have port
 mount -t nfs -o vers=3,proto=tcp,mountproto=tcp,port=2049,mountport=2049,nolock SERVER:/shares/media /mnt/media
 ```
 
-To verify discovery from a client, run `rpcinfo -p SERVER` and `showmount -e SERVER`. Proxmox VE runs the same kind of check before it uses an NFS storage. In the standard NFSv3 profile, both `nfs` and `mountd` register on TCP port `2049`. For the combined NFSv3/v4 profile, Ganesha uses TCP port `20048` for `mountd`, so use `mountport=20048` in the direct NFSv3 command.
+To verify discovery from a client, run `rpcinfo -p SERVER` and `showmount -e SERVER`. Proxmox VE uses this discovery step to populate its **Export** list. Select **4** as the NFS version in Proxmox to mount the chosen export over NFSv4.0. In the standard NFSv3 profile, both `nfs` and `mountd` register on TCP port `2049`. For the combined NFSv3/v4 profile, Ganesha uses TCP port `20048` for `mountd`, so use `mountport=20048` in the direct NFSv3 command.
 
 #### Allowed clients and source ports
 
@@ -239,6 +241,8 @@ Stopping the container ends discovery, NFS, and SMB in that order and waits up t
 Bonjour is announced on the interface that carries the default route.
 
 ## Upgrades and backups
+
+**If you previously used NFSv4 only, review your access rules before upgrading.** On startup, ShareCoveX enables both NFSv3 and NFSv4 for existing Ganesha exports. Allowed clients can mount shares over either version with the same permissions.
 
 Back up `/config`. It contains settings, administrator hashes, and Samba's credential database. Shared folders remain separate and need their own backup policy. Recreating or upgrading the application container must retain `/config` and remount every `/shares/<id>` source at the same target.
 
